@@ -144,9 +144,9 @@ void solve_pressure_poisson() {
         double residual = 0.0;
 
         // 압력 갱신
-        for (int i = 1; i < N; i++) {
-            for (int j = 1; j < N; j++) {
-                for (int k = 1; k < N; k++) {
+        for (int i = 1; i <= N; i++) {
+            for (int j = 1; j <= N; j++) {
+                for (int k = 1; k <= N; k++) {
                     double rhs = ((u_star[i][j][k] - u_star[i-1][j][k]) / dx +
                                   (v_star[i][j][k] - v_star[i][j-1][k]) / dy +
                                   (w_star[i][j][k] - w_star[i][j][k-1]) / dz) / dt;
@@ -154,7 +154,7 @@ void solve_pressure_poisson() {
                     double p_new = (1.0 / 6.0) * (p[i+1][j][k] + p[i-1][j][k] +
                                                   p[i][j+1][k] + p[i][j-1][k] +
                                                   p[i][j][k+1] + p[i][j][k-1] -
-                                                  rhs * dx * dy * dz);
+                                                  rhs * dx * dx); // because dx == dy == dz
 
                     residual += fabs(p_new - p[i][j][k]);
                     p[i][j][k] = p_new;
@@ -198,16 +198,16 @@ void update_velocity() {
             }
         }
     }
-    for (int i = 1; i < N; i++) {
-        for (int j = 1; j <= N; j++) {
+    for (int i = 1; i <= N; i++) {
+        for (int j = 1; j < N; j++) {
             for (int k = 1; k <= N; k++){
                 v[i][j][k] = v_star[i][j][k] - dt * (p[i][j+1][k] - p[i][j][k]) / dy;
             }
         }
     }
-    for (int i = 1; i < N; i++) {
+    for (int i = 1; i <= N; i++) {
         for (int j = 1; j <= N; j++) {
-            for (int k = 1; k <= N; k++){
+            for (int k = 1; k < N; k++){
                 w[i][j][k] = w_star[i][j][k] - dt * (p[i][j][k+1] - p[i][j][k]) / dz;
             }
         }
@@ -222,7 +222,11 @@ void save_results() {
     for (int i = 0; i <= N; i += step) {
         for (int j = 0; j <= N; j += step) {
             for (int k = 0; k <= N; k += step) {
-                fprintf(file, "%f,%f,%f,%f,%f,%f\n", i * dx, j * dy, k * dz, u[i][j][k], v[i][j][k], w[i][j][k]);
+                // 속도는 셀 면에 저장되어 있으므로 격자 꼭짓점 (i*dx, j*dy, k*dz)의 값으로 평균해서 저장
+                double u_node = 0.25 * (u[i][j][k] + u[i][j+1][k] + u[i][j][k+1] + u[i][j+1][k+1]);
+                double v_node = 0.25 * (v[i][j][k] + v[i+1][j][k] + v[i][j][k+1] + v[i+1][j][k+1]);
+                double w_node = 0.25 * (w[i][j][k] + w[i+1][j][k] + w[i][j+1][k] + w[i+1][j+1][k]);
+                fprintf(file, "%f,%f,%f,%f,%f,%f\n", i * dx, j * dy, k * dz, u_node, v_node, w_node);
             }
         }
     }
@@ -246,51 +250,50 @@ void simulate() {
         
         
 
-        // 경계 조건 적용
+        // 벽에 평행한 속도: 벽 위에 격자점이 없으므로, 벽 바깥 ghost cell 값을 정해서
+        // 안쪽 셀과 ghost cell의 평균이 벽 속도가 되게 한다.
         for (int i = 0; i <= N; i++) {
             for (int k = 0; k <= N+1; k++) {
-                u[i][N+1][k] = 1.0;  // 상단 벽에서 u = 1
-                u[i][0][k] = 0.0;   // 하단 벽에서 u = 0
+                u[i][0][k] = -u[i][1][k];           // 아래 벽: 평균 0
+                u[i][N+1][k] = 2.0 - u[i][N][k];    // 위 벽: 평균 1
             }
-        }
-
-        for (int j = 0; j <= N+1; j++) {
-            for (int k = 0; k <= N+1; k++) {
-                u[0][j][k] = 0.0;    // 좌측 벽에서 u = 0
-                u[N][j][k] = 0.0;    // 우측 벽에서 u = 0
-            }
-        }
-
-        for (int i = 0; i <= N+1; i++) {
             for (int j = 0; j <= N+1; j++) {
-                w[i][j][0] = 0.0;    // 전면 벽에서 w = 0
-                w[i][j][N] = 0.0;    // 후면 벽에서 w = 0
+                u[i][j][0] = -u[i][j][1];           // 전면 벽
+                u[i][j][N+1] = -u[i][j][N];         // 후면 벽
             }
         }
-
-        for (int i = 0; i <= N+1; i++) {
+        for (int j = 0; j <= N; j++) {
             for (int k = 0; k <= N+1; k++) {
-                v[i][0][k] = 0.0;    // 아래 벽에서 v = 0
-                v[i][N][k] = 0.0;    // 위 벽에서 v = 0
+                v[0][j][k] = -v[1][j][k];           // 왼쪽 벽
+                v[N+1][j][k] = -v[N][j][k];         // 오른쪽 벽
+            }
+            for (int i = 0; i <= N+1; i++) {
+                v[i][j][0] = -v[i][j][1];           // 전면 벽
+                v[i][j][N+1] = -v[i][j][N];         // 후면 벽
             }
         }
-        for (int i = 0; i <= N+1; i++) {
+        for (int k = 0; k <= N; k++) {
             for (int j = 0; j <= N+1; j++) {
-                u[i][j][0] = 0.0;           // 전면 벽에서 속도 0
-                u[i][j][N+1] = 0.0;         // 후면 벽에서 속도 0
-                v[i][j][0] = 0.0;           // 전면 벽에서 속도 0
-                v[i][j][N+1] = 0.0;         // 후면 벽에서 속도 0
-                w[i][j][0] = 0.0;           // 전면 벽에서 속도 0
-                w[i][j][N] = 0.0;           // 후면 벽에서 속도 0
+                w[0][j][k] = -w[1][j][k];           // 왼쪽 벽
+                w[N+1][j][k] = -w[N][j][k];         // 오른쪽 벽
+            }
+            for (int i = 0; i <= N+1; i++) {
+                w[i][0][k] = -w[i][1][k];           // 아래 벽
+                w[i][N+1][k] = -w[i][N][k];         // 위 벽
             }
         }
-        // 경계 설정
-        for (int i = 0; i <= N; i++) {
-            for (int j = 0; j <= N; j++) {
-                p[i][0][j] = p[i][1][j];  // 전면 경계
-                p[i][N+1][j] = p[i][N][j]; // 후면 경계
+        // 벽에 수직인 속도: 격자점이 벽 위에 있으므로 0을 직접 넣는다.
+        for (int a = 0; a <= N+1; a++) {
+            for (int b = 0; b <= N+1; b++) {
+                u[0][a][b] = 0.0;                   // 왼쪽 벽
+                u[N][a][b] = 0.0;                   // 오른쪽 벽
+                v[a][0][b] = 0.0;                   // 아래 벽
+                v[a][N][b] = 0.0;                   // 위 벽
+                w[a][b][0] = 0.0;                   // 전면 벽
+                w[a][b][N] = 0.0;                   // 후면 벽
             }
         }
+        // 압력 경계 조건은 solve_pressure_poisson()에서 반복마다 적용한다.
 
         time += dt;
         
